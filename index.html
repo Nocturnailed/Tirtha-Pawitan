@@ -1,0 +1,1270 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tirtha Pawitan - GIS Living Lab Sumber Mata Air Kuningan</title>
+    
+    <!-- Bootstrap 5.3 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.min.css" rel="stylesheet">
+    <!-- Leaflet GIS CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <!-- Google Font: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Leaflet JS & MQTT Library -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+    <style>
+        :root {
+            --primary-nature: #114232;
+            --primary-nature-light: #F2F9F6;
+            --accent-water: #007F73;
+            --accent-water-light: #E8F9FD;
+            --warning-alert: #ff9f1c;
+            --danger-alert: #e71d36;
+            --dark-sidebar: #0F2C24;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+            overflow-x: hidden;
+        }
+
+        /* Sidebar Custom Layout */
+        .sidebar {
+            background: linear-gradient(180deg, var(--dark-sidebar) 0%, #071914 100%);
+            min-height: 100vh;
+            color: rgba(255, 255, 255, 0.85);
+            transition: all 0.3s ease;
+            box-shadow: 4px 0 15px rgba(0, 0, 0, 0.05);
+            z-index: 100;
+        }
+
+        .sidebar .nav-link {
+            color: rgba(255, 255, 255, 0.7);
+            border-radius: 10px;
+            margin: 4px 15px;
+            padding: 12px 18px;
+            font-weight: 500;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+
+        .sidebar .nav-link:hover {
+            color: #ffffff;
+            background-color: rgba(255, 255, 255, 0.08);
+            transform: translateX(4px);
+        }
+
+        .sidebar .nav-link.active {
+            color: #ffffff;
+            background: linear-gradient(90deg, var(--accent-water) 0%, #114232 100%);
+            box-shadow: 0 4px 12px rgba(0, 127, 115, 0.25);
+        }
+
+        /* Content & Cards */
+        .custom-card {
+            background-color: #ffffff;
+            border: none;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.02);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .custom-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 25px rgba(0, 0, 0, 0.04);
+        }
+
+        /* Interactive Leaflet Container */
+        #map {
+            height: 520px;
+            width: 100%;
+            border-radius: 14px;
+            z-index: 1;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.05);
+        }
+
+        /* Float helper alert for clicking map coordinates */
+        .map-hint {
+            font-size: 0.8rem;
+            border-radius: 8px;
+            background-color: rgba(15, 44, 36, 0.9);
+            color: #fff;
+            padding: 8px 12px;
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            z-index: 1000;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Custom SVG Marker Pulse effects */
+        .pulse-marker {
+            display: inline-block;
+            border-radius: 50%;
+            animation: pulse-animation 2s infinite;
+        }
+
+        @keyframes pulse-animation {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(0, 127, 115, 0.5); }
+            70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(0, 127, 115, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(0, 127, 115, 0); }
+        }
+
+        /* Log console for IoT packets */
+        .iot-console {
+            background-color: #0d1117;
+            color: #39ff14;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.8rem;
+            max-height: 150px;
+            overflow-y: auto;
+            border-radius: 8px;
+            padding: 10px;
+            box-shadow: inset 0 0 8px rgba(0,0,0,0.8);
+        }
+
+        /* Toast notifications positioning - Sleek Bottom Right */
+        .toast-container-custom {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            z-index: 9999;
+            display: flex;
+            flex-column: column;
+            gap: 8px;
+            pointer-events: none;
+        }
+
+        /* Modern Soft Toast Design */
+        .soft-toast {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(8px);
+            border: none;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+            width: 320px;
+            pointer-events: auto;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transform: translateY(20px);
+            opacity: 0;
+            border-left: 5px solid var(--accent-water);
+        }
+
+        .soft-toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+
+        .soft-toast.toast-danger {
+            border-left-color: var(--danger-alert);
+        }
+
+        .soft-toast.toast-warning {
+            border-left-color: var(--warning-alert);
+        }
+
+        /* Media queries for fluid responsive structures */
+        @media (max-width: 991.98px) {
+            .sidebar {
+                min-height: auto;
+                position: relative;
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container-fluid p-0">
+        <div class="row g-0">
+
+            <!-- SIDEBAR -->
+            <aside class="col-lg-3 col-xl-2 sidebar d-flex flex-column p-0">
+                <div class="p-4 border-bottom border-secondary border-opacity-25 d-flex align-items-center">
+                    <div class="bg-light p-2 rounded-3 me-3 d-flex align-items-center justify-content-center" style="width: 42px; height: 42px;">
+                        <i class="bi bi-droplet-fill fs-4" style="color: var(--accent-water);"></i>
+                    </div>
+                    <div>
+                        <h6 class="m-0 fw-bold text-white tracking-wide">TIRTHA PAWITAN</h6>
+                        <small class="text-white-50 text-uppercase" style="font-size: 0.65rem;">GIS Kuningan Web Portal</small>
+                    </div>
+                </div>
+
+                <div class="py-4 flex-grow-1">
+                    <ul class="nav nav-pills flex-column" id="navigationTabs">
+                        <li class="nav-item">
+                            <a class="nav-link active" data-tab="dashboard">
+                                <i class="bi bi-speedometer2 me-3"></i> Beranda Dasbor
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-tab="gis-map">
+                                <i class="bi bi-map-fill me-3"></i> Peta Kuningan GIS
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-tab="data-management">
+                                <i class="bi bi-database-fill me-3"></i> Manajemen Data
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-tab="culture-edu">
+                                <i class="bi bi-flower1 me-3"></i> Budaya Kawin Cai
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- Footer Sidebar -->
+                <div class="p-4 border-top border-secondary border-opacity-10 text-center text-white-50" style="font-size: 0.8rem;">
+                    <p class="mb-0">© 2026 Kemdiktisaintek</p>
+                    <span class="text-white">Universitas Teknologi Bandung</span>
+                </div>
+            </aside>
+
+            <!-- MAIN CONTENT AREA -->
+            <main class="col-lg-9 col-xl-10 d-flex flex-column" style="min-height: 100vh;">
+                
+                <!-- TOP NAVBAR -->
+                <header class="navbar navbar-expand navbar-light bg-white px-4 py-3 shadow-sm border-bottom">
+                    <div class="container-fluid p-0 d-flex justify-content-between align-items-center">
+                        <div>
+                            <h4 class="mb-0 fw-bold text-dark" id="currentSectionTitle">Beranda Dasbor Proyek</h4>
+                        </div>
+                        <div class="d-flex align-items-center gap-3">
+                            <span class="badge bg-dark px-3 py-2 rounded-pill d-none d-sm-flex align-items-center gap-2">
+                                <span class="spinner-grow spinner-grow-sm text-warning" id="mqtt-connection-indicator" role="status" style="width: 8px; height: 8px;"></span>
+                                <span id="mqtt-status-text">IoT: Menghubungkan...</span>
+                            </span>
+                            <div class="vr d-none d-sm-block"></div>
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="bg-success bg-opacity-10 rounded-circle text-center d-flex align-items-center justify-content-center fw-bold" style="width: 38px; height: 38px; color: var(--primary-nature);">
+                                    UTB
+                                </div>
+                                <div class="d-none d-md-block text-start">
+                                    <div class="fw-semibold mb-0" style="font-size: 0.85rem; line-height: 1.2;">Dr. AA. Ade Kadarisman</div>
+                                    <small class="text-muted" style="font-size: 0.75rem;">Ketua Peneliti</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </header>
+
+                <!-- DYNAMIC CONTENT HOLDER -->
+                <div class="p-4 flex-grow-1">
+
+                    <!-- TAB 1: DASHBOARD OVERVIEW -->
+                    <section id="tab-dashboard" class="content-tab">
+                        <!-- Stat Widget Cards -->
+                        <div class="row g-4 mb-4">
+                            <div class="col-md-6 col-lg-3">
+                                <div class="card custom-card p-4">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <span class="text-muted text-uppercase tracking-wider fw-bold" style="font-size: 0.7rem;">Titik Air Terdaftar</span>
+                                            <h3 class="fw-bold mt-2 mb-0" id="stat-total-points">0</h3>
+                                        </div>
+                                        <div class="p-3 bg-primary bg-opacity-10 rounded-3 text-primary">
+                                            <i class="bi bi-geo-alt fs-3"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3 text-muted" style="font-size: 0.8rem;">
+                                        Tersebar di Kabupaten Kuningan
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 col-lg-3">
+                                <div class="card custom-card p-4">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <span class="text-muted text-uppercase tracking-wider fw-bold" style="font-size: 0.7rem;">Rata-rata Debit</span>
+                                            <h3 class="fw-bold mt-2 mb-0" id="stat-avg-debit">0 L/s</h3>
+                                        </div>
+                                        <div class="p-3 bg-info bg-opacity-10 rounded-3 text-info">
+                                            <i class="bi bi-water fs-3"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3 text-muted" style="font-size: 0.8rem;">
+                                        Indikator keberlanjutan air
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 col-lg-3">
+                                <div class="card custom-card p-4">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <span class="text-muted text-uppercase tracking-wider fw-bold" style="font-size: 0.7rem;">Kondisi Layak</span>
+                                            <h3 class="fw-bold mt-2 mb-0 text-success" id="stat-layak">0</h3>
+                                        </div>
+                                        <div class="p-3 bg-success bg-opacity-10 rounded-3 text-success">
+                                            <i class="bi bi-shield-check fs-3"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3 text-success" style="font-size: 0.8rem;">
+                                        Aman digunakan oleh warga sekitar
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 col-lg-3">
+                                <div class="card custom-card p-4">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <span class="text-muted text-uppercase tracking-wider fw-bold" style="font-size: 0.7rem;">Perlu Konservasi</span>
+                                            <h3 class="fw-bold mt-2 mb-0 text-danger" id="stat-kritis">0</h3>
+                                        </div>
+                                        <div class="p-3 bg-danger bg-opacity-10 rounded-3 text-danger">
+                                            <i class="bi bi-exclamation-triangle fs-3"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3 text-danger" style="font-size: 0.8rem;">
+                                        Sangat kritis / perlu atensi ritual adat
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Realtime IoT Quick Stats & Simulator -->
+                        <div class="row g-4 mb-4">
+                            <div class="col-12">
+                                <div class="card custom-card p-4 border-start border-warning border-4" style="background-color: #fff9e6;">
+                                    <div class="row align-items-center">
+                                        <div class="col-md-8">
+                                            <h5 class="fw-bold text-dark d-flex align-items-center gap-2">
+                                                <i class="bi bi-cpu text-warning"></i> Simulator & Live IoT Stream
+                                            </h5>
+                                            <p class="text-secondary small mb-3 mb-md-0">
+                                                Gunakan tombol simulasi di bawah ini untuk menguji pengiriman data sensor (meniru alat ESP32 nyata yang menerbitkan data ke MQTT Topic <code>tirtha-pawitan/sensor/cigugur</code>).
+                                            </p>
+                                        </div>
+                                        <div class="col-md-4 text-md-end">
+                                            <button class="btn btn-warning rounded-pill fw-bold text-dark" id="btn-simulate">
+                                                <i class="bi bi-broadcast"></i> Simulasikan Kiriman Alat
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3">
+                                        <div class="iot-console" id="iotConsole">
+                                            [INFO] Sistem siap menerima transmisi paket IoT...
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Info Project Banner -->
+                        <div class="row g-4">
+                            <div class="col-lg-8">
+                                <div class="card custom-card p-4 mb-4" style="border-top: 5px solid var(--primary-nature);">
+                                    <h4 class="fw-bold text-success mb-3">Living Lab "Tirtha Pawitan"</h4>
+                                    <p class="text-secondary leading-relaxed">
+                                        Program <strong>Tirtha Pawitan</strong> merupakan terobosan riset kolaboratif multidisiplin dari <strong>Departemen Teknik Industri</strong> dan <strong>Departemen Teknik Informatika Universitas Teknologi Bandung (UTB)</strong>. Pendekatan riset ini menggabungkan sains, teknologi informasi pemetaan wilayah (GIS), dan kelestarian budaya lokal.
+                                    </p>
+                                    <p class="text-secondary leading-relaxed">
+                                        Melalui platform geospasial ini, tim riset merancang database interaktif, mengklasifikasikan stabilitas debit, serta mengajak masyarakat melestarikan alam sekitar mata air dengan memelihara warisan adat Sunda <strong>"Kawin Cai"</strong>.
+                                    </p>
+                                    <div class="mt-4 p-3 bg-light rounded-3 border-start border-success border-4">
+                                        <h6 class="fw-bold text-success mb-2"><i class="bi bi-info-circle-fill me-2"></i>Target Utama Riset:</h6>
+                                        <ul class="mb-0 text-muted ps-3">
+                                            <li>Sistem visualisasi GIS yang memudahkan Pemerintah Daerah mendeteksi kelayakan air bersih.</li>
+                                            <li>Pelestarian lingkungan tangkapan air (catchment area) agar debit air tidak menyusut drastis.</li>
+                                            <li>Pemberdayaan tradisi budaya lokal sebagai bagian integratif dari kebijakan konservasi air modern.</li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-4">
+                                <div class="card custom-card p-4 h-100">
+                                    <h5 class="fw-bold mb-3">Tim Peneliti UTB</h5>
+                                    <hr class="mt-0">
+                                    <div class="d-flex flex-column gap-3">
+                                        <div class="d-flex align-items-center gap-3">
+                                            <div class="p-2 bg-success bg-opacity-10 text-success rounded-circle">
+                                                <i class="bi bi-person-fill"></i>
+                                            </div>
+                                            <div>
+                                                <div class="fw-semibold" style="font-size: 0.85rem;">Dr. AA. Ade Kadarisman, S.Sos., M.T.</div>
+                                                <small class="text-muted d-block" style="font-size: 0.75rem;">Ketua - Teknik Industri</small>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-3">
+                                            <div class="p-2 bg-success bg-opacity-10 text-success rounded-circle">
+                                                <i class="bi bi-person"></i>
+                                            </div>
+                                            <div>
+                                                <div class="fw-semibold" style="font-size: 0.85rem;">Ari Hadhiwibowo, S.T., M.Kom.</div>
+                                                <small class="text-muted d-block" style="font-size: 0.75rem;">Anggota - Teknik Informatika</small>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-3">
+                                            <div class="p-2 bg-success bg-opacity-10 text-success rounded-circle">
+                                                <i class="bi bi-person"></i>
+                                            </div>
+                                            <div>
+                                                <div class="fw-semibold" style="font-size: 0.85rem;">M. Ikhwan Fathulloh, S.Kom.</div>
+                                                <small class="text-muted d-block" style="font-size: 0.75rem;">Anggota - Teknik Informatika</small>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- TAB 2: PETA GIS KUNINGAN -->
+                    <section id="tab-gis-map" class="content-tab d-none">
+                        <div class="row g-4">
+                            <!-- Left: Map Display -->
+                            <div class="col-lg-8">
+                                <div class="card custom-card p-3 position-relative">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="badge bg-dark px-3 py-2 rounded-pill"><i class="bi bi-geo-alt text-warning"></i> Kuningan, Jabar</span>
+                                            <span class="badge bg-success bg-opacity-10 text-success rounded-pill" id="boundary-status">
+                                                <i class="bi bi-globe"></i> Batas Terpasang
+                                            </span>
+                                        </div>
+                                        <div class="d-flex gap-2">
+                                            <button class="btn btn-sm btn-outline-success border-2 rounded-pill" id="btn-recenter"><i class="bi bi-compass"></i> Reset Kamera</button>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Leaflet map element -->
+                                    <div id="map"></div>
+                                    <div class="map-hint">
+                                        <i class="bi bi-mouse2"></i>
+                                        <span>Klik pada peta untuk mengambil Latitude/Longitude ke formulir input.</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Right: Forms Sidebar (Add Point & Manual Override) -->
+                            <div class="col-lg-4">
+                                <!-- Form A: Add Point -->
+                                <div class="card custom-card p-4 mb-4">
+                                    <h5 class="fw-bold mb-3 d-flex align-items-center gap-2">
+                                        <i class="bi bi-plus-circle-fill text-success"></i> Plot Titik Air Baru
+                                    </h5>
+                                    
+                                    <form id="formAddPoint">
+                                        <div class="mb-2">
+                                            <label class="form-label text-secondary fw-semibold small">Nama Sumber Air</label>
+                                            <input type="text" class="form-control form-control-sm" id="inputName" placeholder="Contoh: Balong Karomah" required>
+                                        </div>
+                                        <div class="mb-2">
+                                            <label class="form-label text-secondary fw-semibold small">Kecamatan</label>
+                                            <input type="text" class="form-control form-control-sm" id="inputDistrict" placeholder="Contoh: Cigugur" required>
+                                        </div>
+                                        <div class="row g-2">
+                                            <div class="col-6 mb-2">
+                                                <label class="form-label text-secondary fw-semibold small">Latitude</label>
+                                                <input type="number" step="any" class="form-control form-control-sm" id="inputLat" placeholder="-6.9xxx" required>
+                                            </div>
+                                            <div class="col-6 mb-2">
+                                                <label class="form-label text-secondary fw-semibold small">Longitude</label>
+                                                <input type="number" step="any" class="form-control form-control-sm" id="inputLng" placeholder="108.4xxx" required>
+                                            </div>
+                                        </div>
+                                        <div class="row g-2">
+                                            <div class="col-6 mb-2">
+                                                <label class="form-label text-secondary fw-semibold small">Debit Air (L/s)</label>
+                                                <input type="number" step="any" class="form-control form-control-sm" id="inputDebit" placeholder="15.5" required>
+                                            </div>
+                                            <div class="col-6 mb-3">
+                                                <label class="form-label text-secondary fw-semibold small">IoT Topic Slug</label>
+                                                <input type="text" class="form-control form-control-sm" id="inputTopic" placeholder="Contoh: cigugur" required>
+                                            </div>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label text-secondary fw-semibold small">Status Kelayakan</label>
+                                            <select class="form-select form-select-sm" id="inputStatus">
+                                                <option value="Layak/Aman" selected>Layak/Aman</option>
+                                                <option value="Butuh Konservasi">Butuh Konservasi</option>
+                                                <option value="Kritis">Kritis</option>
+                                            </select>
+                                        </div>
+                                        <button type="submit" class="btn btn-success w-100 py-2 rounded-3 text-white fw-bold" style="background-color: var(--accent-water); border: none;">
+                                            <i class="bi bi-geo-fill"></i> Daftarkan Titik Air
+                                        </button>
+                                    </form>
+                                </div>
+
+                                <!-- Form B: Manual Input Override Petugas -->
+                                <div class="card custom-card p-4 border-start border-danger border-4">
+                                    <h5 class="fw-bold text-danger mb-2 d-flex align-items-center gap-2">
+                                        <i class="bi bi-person-badge-fill"></i> Override Petugas Lapangan
+                                    </h5>
+                                    <p class="text-muted text-xs mb-3" style="font-size: 0.75rem;">Digunakan oleh petugas resmi jika modul IoT mati atau membutuhkan verifikasi manual.</p>
+                                    
+                                    <form id="formManualOverride">
+                                        <div class="mb-2">
+                                            <label class="form-label text-secondary fw-semibold small">Pilih Titik Air</label>
+                                            <select class="form-select form-select-sm" id="overrideSelect" required>
+                                                <!-- Dynamic JS options -->
+                                            </select>
+                                        </div>
+                                        <div class="row g-2">
+                                            <div class="col-6 mb-2">
+                                                <label class="form-label text-secondary fw-semibold small">Debit Aktual (L/s)</label>
+                                                <input type="number" step="any" class="form-control form-control-sm" id="overrideDebit" required>
+                                            </div>
+                                            <div class="col-6 mb-2">
+                                                <label class="form-label text-secondary fw-semibold small">Status Baru</label>
+                                                <select class="form-select form-select-sm" id="overrideStatus">
+                                                    <option value="Layak/Aman">Layak/Aman</option>
+                                                    <option value="Butuh Konservasi">Butuh Konservasi</option>
+                                                    <option value="Kritis">Kritis</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label text-secondary fw-semibold small">Kode Verifikasi Petugas</label>
+                                            <input type="password" class="form-control form-control-sm" id="overridePin" placeholder="PIN: 1234" required>
+                                        </div>
+                                        <button type="submit" class="btn btn-danger w-100 py-2 rounded-3 fw-bold">
+                                            <i class="bi bi-shield-lock-fill"></i> Perbarui Data Manual
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- TAB 3: DATA MANAGEMENT -->
+                    <section id="tab-data-management" class="content-tab d-none">
+                        <div class="card custom-card p-4">
+                            <div class="row g-3 justify-content-between align-items-center mb-4">
+                                <div class="col-md-5">
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-transparent border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                                        <input type="text" class="form-control border-start-0" id="searchBar" placeholder="Cari berdasarkan nama atau kecamatan...">
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="d-flex gap-2 align-items-center">
+                                        <label class="text-nowrap text-secondary mb-0 fw-semibold" style="font-size: 0.85rem;">Status Kelayakan:</label>
+                                        <select class="form-select" id="statusFilter">
+                                            <option value="">Semua Status</option>
+                                            <option value="Layak/Aman">Layak/Aman</option>
+                                            <option value="Butuh Konservasi">Butuh Konservasi</option>
+                                            <option value="Kritis">Kritis</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle">
+                                    <thead class="table-light text-secondary">
+                                        <tr>
+                                            <th>Nama Mata Air</th>
+                                            <th>Kecamatan</th>
+                                            <th>Koordinat (Lat, Lng)</th>
+                                            <th>Debit Air</th>
+                                            <th>Status</th>
+                                            <th>Sistem Pembaruan</th>
+                                            <th class="text-center">Navigasi & Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tableBody">
+                                        <!-- Dynamic JS rendered rows -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- TAB 4: CULTURE & EDUCATION -->
+                    <section id="tab-culture-edu" class="content-tab d-none">
+                        <div class="row g-4">
+                            <div class="col-lg-7">
+                                <div class="card custom-card p-4 h-100">
+                                    <h4 class="fw-bold text-success mb-3">Ritual Sakral Tradisi "Kawin Cai"</h4>
+                                    <p class="text-secondary leading-relaxed">
+                                        Tradisi <strong>"Kawin Cai"</strong> (mengawinkan air) merupakan ekspresi kearifan lokal luhur dari masyarakat agraris kaki Gunung Ciremai, Kabupaten Kuningan. Ritual tahunan ini dilakukan dengan membawa mata air dari dua sumber suci berbeda (Mata Air Cigugur dan Cibulan) lalu dipersatukan dalam upacara adat di situs air keramat.
+                                    </p>
+                                    <p class="text-secondary leading-relaxed">
+                                        Dari perspektif sosiologi dan teknik konservasi industri, tradisi ini memuat fungsi mitigasi bencana air berupa:
+                                    </p>
+                                    <ul class="text-secondary ps-3 mb-4">
+                                        <li class="mb-2"><strong>Proteksi Kawasan Hijau:</strong> Menjadi instrumen sosial pencegahan penebangan liar di sekitar tangkapan air gunung berapi.</li>
+                                        <li><strong>Edukasi Lintas Generasi:</strong> Mewariskan nilai keadilan pembagian air pertanian agar tidak terjadi perselisihan wilayah.</li>
+                                    </ul>
+                                    <div class="p-3 bg-light rounded-3 text-center border-start border-success border-4">
+                                        <p class="mb-0 italic text-muted fw-semibold">
+                                            "Cai eta asal kahirupan, lamun cai geus leungit, tamat carita manusa."<br>
+                                            <span style="font-size: 0.8rem; font-weight: normal;">(Air adalah muasal kehidupan, saat air mengering, usailah sejarah manusia)</span>
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-5">
+                                <div class="card custom-card p-4 h-100" style="background-color: var(--primary-nature-light);">
+                                    <h5 class="fw-bold text-success mb-3"><i class="bi bi-diagram-3"></i> Paradigma Sinergi Akademisi & Adat</h5>
+                                    <hr class="mt-0">
+                                    <div class="d-flex flex-column gap-3 text-secondary">
+                                        <div class="d-flex gap-3">
+                                            <div class="bg-success text-white px-2 py-1 rounded fw-bold align-self-start">01</div>
+                                            <div>
+                                                <h6 class="fw-bold mb-1">Masyarakat Adat Kuningan</h6>
+                                                <p class="small mb-0">Merawat kelestarian hutan, mengoperasikan penjagaan ekosistem, serta melestarikan prosesi adat upacara Kawin Cai.</p>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex gap-3">
+                                            <div class="bg-success text-white px-2 py-1 rounded fw-bold align-self-start">02</div>
+                                            <div>
+                                                <h6 class="fw-bold mb-1">Akademisi Teknik Industri (UTB)</h6>
+                                                <p class="small mb-0">Menata rancangan kapasitas, logistik tata kelola air, serta penyaluran alokasi air bersih bagi perumahan rakyat.</p>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex gap-3">
+                                            <div class="bg-success text-white px-2 py-1 rounded fw-bold align-self-start">03</div>
+                                            <div>
+                                                <h6 class="fw-bold mb-1">Teknik Informatika & GIS Portal</h6>
+                                                <p class="small mb-0">Mendesain database digital pemetaan spasial agar data keandalan air bersih dapat terbaca transparan oleh publik.</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                </div>
+
+                <!-- Footer Main -->
+                <footer class="bg-white border-top py-3 px-4 text-center mt-auto">
+                    <p class="mb-0 text-muted" style="font-size: 0.85rem;">
+                        <strong>Sinergi Riset UTB — Program Bestari Saintek TA 2026</strong>. Menuju Kemandirian Sains & Teknologi Hijau Nasional.
+                    </p>
+                </footer>
+
+            </main>
+
+        </div>
+
+        <!-- Custom Bootstrap Toasts Container -->
+        <div class="toast-container-custom" id="toastContainer"></div>
+
+    </div>
+
+    <!-- Bootstrap 5 JS Bundle -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        // Water points data store (with integrated IoT and updating sources)
+        let waterPoints = [
+            { id: 1, name: 'Balong Keramat Cigugur', district: 'Cigugur', lat: -6.9745, lng: 108.4760, debit: 25.4, status: 'Layak/Aman', source: 'Sistem IoT', topic: 'cigugur' },
+            { id: 2, name: 'Sumber Mata Air Cibulan', district: 'Jalaksana', lat: -6.9482, lng: 108.4901, debit: 45.1, status: 'Layak/Aman', source: 'Sistem IoT', topic: 'cibulan' },
+            { id: 3, name: 'Situs Darmaloka', district: 'Darma', lat: -7.0055, lng: 108.4720, debit: 12.8, status: 'Butuh Konservasi', source: 'Manual Petugas', topic: 'darmaloka' },
+            { id: 4, name: 'Mata Air Ciseueur', district: 'Kuningan', lat: -6.9850, lng: 108.4520, debit: 4.2, status: 'Kritis', source: 'Manual Petugas', topic: 'ciseueur' }
+        ];
+
+        // Map and navigation states
+        let map;
+        let markersLayer = L.layerGroup();
+        let kuninganBoundaryLayer = null;
+        const kuninganCenter = [-6.9856, 108.4874];
+        
+        // Leaflet Basemaps Config
+        const osmMap = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors'
+        });
+        
+        const esriSatellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community'
+        });
+
+        // ==========================================
+        // SMART MQTT CLIENT INITIALIZATION & FAILSAFE FALLBACK
+        // ==========================================
+        let mqttClient = null;
+        let fallbackTimer = null;
+        let useLocalFallback = false;
+        const iotConsole = document.getElementById('iotConsole');
+
+        function appendConsole(message) {
+            const timestamp = new Date().toLocaleTimeString();
+            iotConsole.innerHTML += `<br>[${timestamp}] ${message}`;
+            iotConsole.scrollTop = iotConsole.scrollHeight;
+        }
+
+        // Fungsi fallback jika koneksi WebSocket diblokir sandbox browser
+        function activateLocalFallback(reason) {
+            if (useLocalFallback) return;
+            useLocalFallback = true;
+            
+            const indicator = document.getElementById('mqtt-connection-indicator');
+            const statusText = document.getElementById('mqtt-status-text');
+            
+            if (indicator && statusText) {
+                indicator.className = "spinner-grow spinner-grow-sm text-warning";
+                statusText.innerText = "IoT: Mode Simulasi";
+            }
+            
+            appendConsole(`⚠️ PEMBERITAHUAN: Koneksi WebSocket eksternal dibatasi oleh kebijakan keamanan Sandbox (${reason}).`);
+            appendConsole(`🔄 Sistem secara otomatis beralih menggunakan <strong>Failsafe Mode (Simulasi Lokal)</strong>.`);
+            appendConsole(`[INFO] Seluruh fungsi peta, grafik, penambahan titik air, dan tombol kirim simulasi tetap bekerja 100% secara interaktif.`);
+
+            // Interval simulasi berkala untuk mensimulasikan data mengalir masuk secara otomatis
+            setInterval(() => {
+                const randomTarget = waterPoints[Math.floor(Math.random() * waterPoints.length)];
+                const currentDebit = parseFloat(randomTarget.debit);
+                const fluctuation = (Math.random() - 0.5) * 1.8; // Variasi naik/turun debit +/- 0.9 L/s
+                const newDebit = Math.max(1.0, (currentDebit + fluctuation)).toFixed(2);
+                
+                const simulatedPayload = {
+                    debit: parseFloat(newDebit),
+                    status: parseFloat(newDebit) >= 20.0 ? "Layak/Aman" : (parseFloat(newDebit) > 5.0 ? "Butuh Konservasi" : "Kritis")
+                };
+                
+                processIncomingSensorData(randomTarget.topic, simulatedPayload);
+            }, 6000); // mengupdate acak setiap 6 detik
+        }
+
+        try {
+            mqttClient = mqtt.connect("wss://public:public@public.cloud.shiftr.io", {
+                clientId: "tirtha_pawitan_" + Math.random().toString(16).substr(2, 8),
+                connectTimeout: 3000 // Timeout 3 detik sebelum beralih ke local fallback
+            });
+
+            fallbackTimer = setTimeout(() => {
+                if (!mqttClient || !mqttClient.connected) {
+                    activateLocalFallback("Timeout");
+                }
+            }, 3500);
+
+            mqttClient.on("connect", function () {
+                clearTimeout(fallbackTimer);
+                appendConsole("Koneksi berhasil terhubung ke broker MQTT!");
+                document.getElementById('mqtt-connection-indicator').classList.remove('text-danger', 'text-warning', 'spinner-grow-sm');
+                document.getElementById('mqtt-connection-indicator').classList.add('text-success');
+                document.getElementById('mqtt-status-text').innerText = "IoT: Terhubung";
+                
+                mqttClient.subscribe("tirtha-pawitan/sensor/+");
+                appendConsole("Mulai berlangganan topik: tirtha-pawitan/sensor/+");
+            });
+
+            mqttClient.on("error", function (err) {
+                clearTimeout(fallbackTimer);
+                activateLocalFallback("Error Koneksi / Diblokir");
+            });
+
+            mqttClient.on("message", function (topic, message) {
+                const payloadStr = message.toString();
+                appendConsole(`Menerima pesan dari topic <strong>[${topic}]</strong>: ${payloadStr}`);
+                
+                try {
+                    const topicParts = topic.split('/');
+                    const slug = topicParts[topicParts.length - 1];
+                    const data = JSON.parse(payloadStr);
+                    processIncomingSensorData(slug, data);
+                } catch (e) {
+                    appendConsole(`Gagal mengurai payload JSON: ${e.message}`);
+                }
+            });
+        } catch (err) {
+            activateLocalFallback("Akses Ditolak Canvas");
+        }
+
+        // Pengolah data sensor pusat baik dari MQTT maupun Simulasi Lokal
+        function processIncomingSensorData(slug, data) {
+            const pointIndex = waterPoints.findIndex(p => p.topic === slug);
+            if (pointIndex !== -1) {
+                waterPoints[pointIndex].debit = parseFloat(data.debit || waterPoints[pointIndex].debit);
+                if (data.status) {
+                    waterPoints[pointIndex].status = data.status;
+                }
+                waterPoints[pointIndex].source = 'Sistem IoT'; // Menandakan pembaruan otomatis IoT
+
+                appendConsole(`Data real-time diperbarui untuk "${waterPoints[pointIndex].name}"`);
+                
+                updateStats();
+                renderTable();
+                drawMapMarkers();
+                populateOverrideSelect();
+                
+                // NOTIFIKASI DIHAPUS DARI SINI AGAR TIDAK MENGGANGGU SETIAP 6 DETIK
+            }
+        }
+
+        // Initialize Application Map once the GIS map tab becomes active
+        function initGISMap() {
+            if (map) return; // Map already loaded
+
+            map = L.map('map', {
+                center: kuninganCenter,
+                zoom: 11,
+                layers: [osmMap]
+            });
+
+            const baseMaps = {
+                "Peta Jalan Standard": osmMap,
+                "Citra Satelit Esri": esriSatellite
+            };
+            L.control.layers(baseMaps).addTo(map);
+            markersLayer.addTo(map);
+
+            drawMapMarkers();
+
+            // Setup map click event to populate Coordinates Form
+            map.on('click', function(e) {
+                const lat = e.latlng.lat.toFixed(6);
+                const lng = e.latlng.lng.toFixed(6);
+                document.getElementById('inputLat').value = lat;
+                document.getElementById('inputLng').value = lng;
+                showNotification(`Koordinat berhasil disalin ke formulir: ${lat}, ${lng}`, 'success');
+            });
+
+            loadKuninganBoundary();
+        }
+
+        // Fetch Administrative boundary from OpenStreetMap Nominatim API
+        function loadKuninganBoundary() {
+            const mapContainer = document.getElementById('map');
+            const loader = document.createElement('div');
+            loader.id = 'boundary-loader';
+            loader.className = 'position-absolute bg-white px-3 py-2 rounded shadow-sm d-flex align-items-center gap-2';
+            loader.style.cssText = 'top: 10px; right: 10px; z-index: 1000; font-size: 0.8rem; border-left: 4px solid var(--accent-water);';
+            loader.innerHTML = `
+                <div class="spinner-border spinner-border-sm text-success" role="status"></div>
+                <span class="fw-semibold text-dark">Mengunduh Batas Administrasi...</span>
+            `;
+            mapContainer.appendChild(loader);
+
+            const nominatimQueryUrl = 'https://nominatim.openstreetmap.org/search?q=Kabupaten+Kuningan,+Jawa+Barat,+Indonesia&format=geojson&polygon_geojson=1&limit=1';
+
+            fetch(nominatimQueryUrl)
+                .then(response => {
+                    if (!response.ok) throw new Error('Jaringan Nominatim sibuk atau bermasalah.');
+                    return response.json();
+                })
+                .then(data => {
+                    if (data && data.features && data.features.length > 0) {
+                        kuninganBoundaryLayer = L.geoJSON(data, {
+                            style: {
+                                color: '#114232',
+                                weight: 3,
+                                opacity: 0.85,
+                                fillColor: '#007F73',
+                                fillOpacity: 0.05,
+                                dashArray: '6, 6'
+                            }
+                        }).addTo(map);
+
+                        const bounds = kuninganBoundaryLayer.getBounds();
+                        map.fitBounds(bounds, { padding: [15, 15] });
+
+                        document.getElementById('boundary-status').innerHTML = '<i class="bi bi-patch-check-fill text-success"></i> Batas Resmi Terpasang';
+                        showNotification('Garis batas spasial Kabupaten Kuningan berhasil digambar di peta.', 'success');
+                    } else {
+                        throw new Error('Data koordinat batas tidak ditemukan.');
+                    }
+                })
+                .catch(err => {
+                    console.warn('Gagal memuat batas via API Nominatim. Memasang batas estimasi cadangan.', err);
+                    drawFallbackBoundary();
+                    document.getElementById('boundary-status').innerHTML = '<i class="bi bi-exclamation-circle-fill text-warning"></i> Batas Estimasi Terpasang';
+                    showNotification('Menggunakan garis batas estimasi lokal akibat gangguan jaringan.', 'warning');
+                })
+                .finally(() => {
+                    const activeLoader = document.getElementById('boundary-loader');
+                    if (activeLoader) {
+                        activeLoader.remove();
+                    }
+                });
+        }
+
+        function drawFallbackBoundary() {
+            const fallbackCoordinates = [
+                [-6.8450, 108.5100], [-6.8650, 108.5800], [-6.9100, 108.6600],
+                [-6.9800, 108.7400], [-7.0800, 108.7100], [-7.1400, 108.6200],
+                [-7.1650, 108.5300], [-7.1200, 108.4100], [-7.0100, 108.3600],
+                [-6.9300, 108.3900], [-6.8700, 108.4400]
+            ];
+
+            kuninganBoundaryLayer = L.polygon(fallbackCoordinates, {
+                color: '#114232',
+                weight: 3,
+                opacity: 0.7,
+                fillColor: '#007F73',
+                fillOpacity: 0.04,
+                dashArray: '8, 8'
+            }).addTo(map);
+
+            map.fitBounds(kuninganBoundaryLayer.getBounds());
+        }
+
+        // Custom colorful markers using Leaflet DivIcon
+        function drawMapMarkers() {
+            if (!map) return;
+            markersLayer.clearLayers();
+
+            waterPoints.forEach(point => {
+                let color = '#2ec4b6';
+                if (point.status === 'Butuh Konservasi') color = '#ff9f1c';
+                if (point.status === 'Kritis') color = '#e71d36';
+
+                const isIoT = point.source === 'Sistem IoT';
+                const pulseClass = isIoT ? 'pulse-marker' : '';
+
+                const svgMarker = `
+                    <svg class="${pulseClass}" width="28" height="28" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <circle cx="12" cy="12" r="10" fill="${color}" fill-opacity="0.35"/>
+                        <circle cx="12" cy="12" r="6" fill="${color}"/>
+                        <circle cx="12" cy="12" r="2" fill="#ffffff"/>
+                    </svg>
+                `;
+
+                const icon = L.divIcon({
+                    html: svgMarker,
+                    className: 'custom-div-icon',
+                    iconSize: [28, 28],
+                    iconAnchor: [14, 14]
+                });
+
+                const popupHtml = `
+                    <div style="font-family: 'Inter', sans-serif; min-width: 170px;">
+                        <span class="badge" style="background-color: ${color}; color: white; margin-bottom: 5px; font-size: 0.7rem;">${point.status}</span>
+                        <span class="badge bg-dark text-white font-monospace mb-1 float-end" style="font-size:0.6rem;">${point.source}</span>
+                        <h6 class="fw-bold mb-1 text-dark" style="font-size: 0.85rem;">${point.name}</h6>
+                        <small class="text-muted d-block">Kec: <b>${point.district}</b></small>
+                        <small class="text-muted d-block">Debit: <strong class="text-primary">${point.debit} L/s</strong></small>
+                        <small class="text-muted d-block">MQTT: <code>${point.topic}</code></small>
+                        <hr class="my-1">
+                        <code style="font-size:0.7rem;">LatLng: ${point.lat.toFixed(4)}, ${point.lng.toFixed(4)}</code>
+                    </div>
+                `;
+
+                const marker = L.marker([point.lat, point.lng], { icon: icon })
+                    .bindPopup(popupHtml);
+                
+                markersLayer.addLayer(marker);
+            });
+        }
+
+        // Calculations and statistical card displays
+        function updateStats() {
+            const total = waterPoints.length;
+            const totalDebit = waterPoints.reduce((acc, p) => acc + parseFloat(p.debit), 0);
+            const averageDebit = total > 0 ? (totalDebit / total).toFixed(1) : 0;
+            const layakCount = waterPoints.filter(p => p.status === 'Layak/Aman').length;
+            const kritisCount = waterPoints.filter(p => p.status === 'Kritis' || p.status === 'Butuh Konservasi').length;
+
+            document.getElementById('stat-total-points').innerText = total;
+            document.getElementById('stat-avg-debit').innerText = `${averageDebit} L/s`;
+            document.getElementById('stat-layak').innerText = layakCount;
+            document.getElementById('stat-kritis').innerText = kritisCount;
+        }
+
+        // Populate dropdown override
+        function populateOverrideSelect() {
+            const sel = document.getElementById('overrideSelect');
+            if (!sel) return;
+            sel.innerHTML = '';
+            waterPoints.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p.id;
+                opt.innerText = `${p.name} (Topik: ${p.topic})`;
+                sel.appendChild(opt);
+            });
+        }
+
+        // Render data rows in Bootstrap Data Table
+        function renderTable() {
+            const tbody = document.getElementById('tableBody');
+            const searchVal = document.getElementById('searchBar').value.toLowerCase();
+            const filterVal = document.getElementById('statusFilter').value;
+            
+            tbody.innerHTML = '';
+
+            const filtered = waterPoints.filter(point => {
+                const matchesSearch = point.name.toLowerCase().includes(searchVal) || point.district.toLowerCase().includes(searchVal);
+                const matchesFilter = filterVal === '' || point.status === filterVal;
+                return matchesSearch && matchesFilter;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-muted"><i class="bi bi-database-exclamation fs-3 d-block mb-1"></i> Tidak ditemukan data matching</td></tr>`;
+                return;
+            }
+
+            filtered.forEach(point => {
+                let badgeClass = 'bg-success bg-opacity-10 text-success';
+                if (point.status === 'Butuh Konservasi') badgeClass = 'bg-warning bg-opacity-10 text-warning';
+                if (point.status === 'Kritis') badgeClass = 'bg-danger bg-opacity-10 text-danger';
+
+                const sourceBadge = point.source === 'Sistem IoT' 
+                    ? '<span class="badge bg-primary bg-opacity-10 text-primary"><i class="bi bi-cpu"></i> IoT Live</span>' 
+                    : '<span class="badge bg-secondary bg-opacity-10 text-secondary"><i class="bi bi-person"></i> Petugas</span>';
+
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td><strong>${point.name}</strong></td>
+                    <td>${point.district}</td>
+                    <td><span class="badge bg-light text-secondary font-monospace" style="font-size:0.75rem;">${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}</span></td>
+                    <td><strong class="text-primary">${point.debit}</strong> <span class="small text-muted">L/s</span></td>
+                    <td><span class="badge ${badgeClass} rounded-pill">${point.status}</span></td>
+                    <td>${sourceBadge}</td>
+                    <td class="text-center">
+                        <div class="btn-group gap-1">
+                            <button class="btn btn-sm btn-outline-primary rounded" onclick="navigateToPoint(${point.lat}, ${point.lng})"><i class="bi bi-geo-alt-fill"></i> Fokus</button>
+                            <button class="btn btn-sm btn-outline-danger rounded" onclick="deletePoint(${point.id})"><i class="bi bi-trash3-fill"></i> Hapus</button>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        // Location navigator: zoom map smooth fly-to
+        function navigateToPoint(lat, lng) {
+            triggerTabSwitch('gis-map');
+            setTimeout(() => {
+                if (map) {
+                    map.flyTo([lat, lng], 15, {
+                        animate: true,
+                        duration: 1.5
+                    });
+                }
+            }, 250);
+        }
+
+        // Action dispatcher: remove point from state
+        function deletePoint(id) {
+            waterPoints = waterPoints.filter(p => p.id !== id);
+            updateStats();
+            renderTable();
+            drawMapMarkers();
+            populateOverrideSelect();
+            showNotification('Sumber air berhasil dihapus dari sistem.', 'danger');
+        }
+
+        // Custom interactive notification builder
+        function showNotification(message, type = 'success') {
+            const container = document.getElementById('toastContainer');
+            
+            // Bersihkan toast lama terlebih dahulu agar tidak menumpuk di layar
+            container.innerHTML = '';
+
+            const toastId = 'toast-' + Date.now();
+            let borderClass = '';
+            let iconHtml = '<i class="bi bi-check-circle-fill text-success me-2"></i>';
+            
+            if (type === 'danger') {
+                borderClass = 'toast-danger';
+                iconHtml = '<i class="bi bi-exclamation-octagon-fill text-danger me-2"></i>';
+            } else if (type === 'warning') {
+                borderClass = 'toast-warning';
+                iconHtml = '<i class="bi bi-exclamation-triangle-fill text-warning me-2"></i>';
+            }
+
+            const toastHtml = `
+                <div id="${toastId}" class="soft-toast p-3 ${borderClass}" role="alert">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div class="d-flex align-items-center">
+                            ${iconHtml}
+                            <span class="text-dark fw-medium" style="font-size: 0.85rem;">${message}</span>
+                        </div>
+                        <button type="button" class="btn-close ms-2" onclick="dismissToast('${toastId}')" style="font-size: 0.75rem; opacity: 0.6;"></button>
+                    </div>
+                </div>
+            `;
+            container.insertAdjacentHTML('beforeend', toastHtml);
+            
+            // Animasikan masuk setelah render
+            setTimeout(() => {
+                const toastElement = document.getElementById(toastId);
+                if (toastElement) toastElement.classList.add('show');
+            }, 50);
+
+            // Auto dismiss lebih cepat (2.5 detik)
+            setTimeout(() => {
+                dismissToast(toastId);
+            }, 2500);
+        }
+
+        function dismissToast(id) {
+            const toastElement = document.getElementById(id);
+            if (toastElement) {
+                toastElement.classList.remove('show');
+                setTimeout(() => toastElement.remove(), 300);
+            }
+        }
+
+        // Form A: Add Point Submission Event
+        document.getElementById('formAddPoint').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const name = document.getElementById('inputName').value;
+            const district = document.getElementById('inputDistrict').value;
+            const lat = parseFloat(document.getElementById('inputLat').value);
+            const lng = parseFloat(document.getElementById('inputLng').value);
+            const debit = parseFloat(document.getElementById('inputDebit').value);
+            const status = document.getElementById('inputStatus').value;
+            const rawTopic = document.getElementById('inputTopic').value.toLowerCase().replace(/\s+/g, '-');
+
+            const newPoint = {
+                id: Date.now(),
+                name: name,
+                district: district,
+                lat: lat,
+                lng: lng,
+                debit: debit,
+                status: status,
+                source: 'Manual Petugas',
+                topic: rawTopic
+            };
+
+            waterPoints.push(newPoint);
+            updateStats();
+            renderTable();
+            drawMapMarkers();
+            populateOverrideSelect();
+
+            showNotification(`Sukses memplot "${name}" ke peta GIS!`, 'success');
+            document.getElementById('formAddPoint').reset();
+
+            if (map) {
+                map.flyTo([lat, lng], 14);
+            }
+        });
+
+        // Form B: Manual Override Petugas Submission Event
+        document.getElementById('formManualOverride').addEventListener('submit', function(e) {
+            e.preventDefault();
+
+            const pointId = parseInt(document.getElementById('overrideSelect').value);
+            const debitValue = parseFloat(document.getElementById('overrideDebit').value);
+            const statusValue = document.getElementById('overrideStatus').value;
+            const pinValue = document.getElementById('overridePin').value;
+
+            // Simple security clearance check
+            if (pinValue !== "1234") {
+                showNotification("Otorisasi Gagal! Kode PIN Petugas salah.", "danger");
+                appendConsole("UPAYA OVERRIDE MANUAL DIALANGKAN: Kode Otorisasi Salah.");
+                return;
+            }
+
+            const pointIndex = waterPoints.findIndex(p => p.id === pointId);
+            if (pointIndex !== -1) {
+                // Perform Override
+                waterPoints[pointIndex].debit = debitValue;
+                waterPoints[pointIndex].status = statusValue;
+                waterPoints[pointIndex].source = 'Manual Petugas'; // Set as officer override
+
+                updateStats();
+                renderTable();
+                drawMapMarkers();
+
+                showNotification(`Data "${waterPoints[pointIndex].name}" sukses dioverride oleh Petugas.`, "success");
+                appendConsole(`[OVERRIDE MANUAL] Sukses diperbarui oleh petugas. Debit: ${debitValue} L/s`);
+                document.getElementById('overrideDebit').value = '';
+                document.getElementById('overridePin').value = '';
+            }
+        });
+
+        // Event listener for the Live Simulator button
+        document.getElementById('btn-simulate').addEventListener('click', function() {
+            const randomDebit = (20 + Math.random() * 15).toFixed(2);
+            const sensorData = {
+                debit: parseFloat(randomDebit),
+                status: "Layak/Aman"
+            };
+            
+            if (useLocalFallback || !mqttClient || !mqttClient.connected) {
+                appendConsole("Simulasi pengiriman data sensor lokal diproses...");
+                processIncomingSensorData("cigugur", sensorData);
+            } else {
+                appendConsole("Mengirim sinyal simulasi payload ke broker MQTT...");
+                mqttClient.publish("tirtha-pawitan/sensor/cigugur", JSON.stringify(sensorData));
+            }
+
+            // Notifikasi hanya muncul ketika user SECARA AKTIF menekan tombol simulasi
+            showNotification("Sinyal simulasi sensor Cigugur berhasil dikirim!", "success");
+        });
+
+        // Search & Filters trigger bindings
+        document.getElementById('searchBar').addEventListener('input', renderTable);
+        document.getElementById('statusFilter').addEventListener('change', renderTable);
+        
+        // Recenter button binding
+        document.getElementById('btn-recenter').addEventListener('click', function() {
+            if (map) {
+                if (kuninganBoundaryLayer) {
+                    map.fitBounds(kuninganBoundaryLayer.getBounds(), { animate: true });
+                } else {
+                    map.flyTo(kuninganCenter, 11, { animate: true });
+                }
+                showNotification('Kamera peta dikembalikan ke fokus wilayah Kuningan.', 'success');
+            }
+        });
+
+        // Navigation Controller (Tab-Switch Logic)
+        const tabLinks = document.querySelectorAll('#navigationTabs .nav-link');
+        tabLinks.forEach(link => {
+            link.addEventListener('click', function() {
+                const targetTab = this.getAttribute('data-tab');
+                triggerTabSwitch(targetTab);
+            });
+        });
+
+        function triggerTabSwitch(tabName) {
+            tabLinks.forEach(lnk => {
+                if(lnk.getAttribute('data-tab') === tabName) {
+                    lnk.classList.add('active');
+                } else {
+                    lnk.classList.remove('active');
+                }
+            });
+
+            const sections = document.querySelectorAll('.content-tab');
+            sections.forEach(sec => {
+                if(sec.getAttribute('id') === `tab-${tabName}`) {
+                    sec.classList.remove('none', 'd-none');
+                } else {
+                    sec.classList.add('d-none');
+                }
+            });
+
+            const sectionTitles = {
+                'dashboard': 'Beranda Dasbor Proyek',
+                'gis-map': 'Peta GIS Sumber Mata Air',
+                'data-management': 'Manajemen Data & Kualitas Air',
+                'culture-edu': 'Kearifan Lokal "Kawin Cai"'
+            };
+            document.getElementById('currentSectionTitle').innerText = sectionTitles[tabName] || 'Sistem Informasi GIS';
+
+            if (tabName === 'gis-map') {
+                setTimeout(() => {
+                    initGISMap();
+                    if (map) {
+                        map.invalidateSize();
+                    }
+                }, 150);
+            }
+        }
+
+        // Initial setup on Window loaded
+        window.onload = function() {
+            updateStats();
+            renderTable();
+            populateOverrideSelect();
+            showNotification('Koneksi Server Sukses. Prototipe GIS Siap digunakan.', 'success');
+        };
+    </script>
+</body>
+</html>
